@@ -52,6 +52,7 @@ class RepoService:
         gemini_api_key: SecretStr,
         model: str | None = None,
         provider: str = "gemini",
+        owner_id: str | None = None,
     ) -> tuple[models.RepoProject, models.RepoAnalysis, str]:
         owner, repo_name = validate_github_url(repo_url)
         branch = validate_branch_name(branch)
@@ -70,6 +71,7 @@ class RepoService:
             local_path="",
             status="pending",
             access_token_hash=access_token_hash,
+            owner_id=owner_id,
         )
         db.add(project)
         db.commit()

@@ -13,7 +13,7 @@ class Settings(BaseSettings):
     redis_url: str | None = None
     storage_backend: Literal["local", "s3"] = "local"
     retrieval_backend: Literal["lexical", "vector", "hybrid"] = "lexical"
-    job_backend: Literal["inline", "redis"] = "inline"
+    job_backend: Literal["inline", "worker"] = "inline"
     cache_backend: Literal["memory", "redis"] = "memory"
     rate_limiter_backend: Literal["memory", "redis"] = "memory"
     auth_backend: Literal["project_token", "trusted_header"] = "project_token"
@@ -33,6 +33,7 @@ class Settings(BaseSettings):
     max_chunk_chars: int = Field(default=4_000, ge=500, le=20_000)
     analysis_max_workers: int = Field(default=4, ge=1, le=16)
     request_timeout_seconds: int = Field(default=90, ge=5, le=600)
+    provider_max_retries: int = Field(default=2, ge=0, le=6)
     clone_timeout_seconds: int = Field(default=180, ge=10, le=1_800)
     max_repo_clone_bytes: int = Field(default=200_000_000, ge=1_000_000, le=2_000_000_000)
     rate_limit_window_seconds: int = Field(default=60, ge=10, le=3_600)
@@ -67,12 +68,12 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_enabled_infrastructure(self) -> "Settings":
-        redis_components = {
-            self.cache_backend,
-            self.rate_limiter_backend,
-            self.job_backend,
-        }
-        if "redis" in redis_components and not self.redis_url:
+        uses_redis = (
+            self.cache_backend == "redis"
+            or self.rate_limiter_backend == "redis"
+            or self.job_backend == "worker"
+        )
+        if uses_redis and not self.redis_url:
             raise ValueError("REDIS_URL is required when a Redis-backed component is enabled")
         if self.storage_backend == "s3" and not self.s3_bucket:
             raise ValueError("S3_BUCKET is required when STORAGE_BACKEND=s3")

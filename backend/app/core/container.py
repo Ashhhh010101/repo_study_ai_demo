@@ -2,7 +2,7 @@ from functools import lru_cache
 
 from app.adapters.rate_limit import MemoryRateLimiter, RedisRateLimiter
 from app.core.config import Settings, get_settings
-from app.core.ports import Cache, RateLimiter, RepositoryStorage, Retriever
+from app.core.ports import Cache, JobExecutor, RateLimiter, RepositoryStorage, Retriever, Telemetry
 
 
 class Container:
@@ -14,6 +14,8 @@ class Container:
         self._storage: RepositoryStorage | None = None
         self._retriever: Retriever | None = None
         self._cache: Cache | None = None
+        self._job_executor: JobExecutor | None = None
+        self._telemetry: Telemetry | None = None
 
     def rate_limiter(self) -> RateLimiter:
         if self._rate_limiter is None:
@@ -54,6 +56,24 @@ class Container:
 
             self._retriever = create_retriever(self.settings)
         return self._retriever
+
+    def job_executor(self) -> JobExecutor:
+        if self._job_executor is None:
+            from app.adapters.jobs import InlineJobExecutor, RedisJobExecutor
+
+            self._job_executor = (
+                RedisJobExecutor(self.settings.redis_url or "", self.settings.redis_socket_timeout_seconds)
+                if self.settings.job_backend == "worker"
+                else InlineJobExecutor()
+            )
+        return self._job_executor
+
+    def telemetry(self) -> Telemetry:
+        if self._telemetry is None:
+            from app.adapters.telemetry import create_telemetry
+
+            self._telemetry = create_telemetry(self.settings)
+        return self._telemetry
 
 
 @lru_cache(maxsize=1)

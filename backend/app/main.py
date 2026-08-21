@@ -1,6 +1,7 @@
 from contextlib import asynccontextmanager
 import logging
 import time
+from uuid import uuid4
 from collections.abc import AsyncIterator
 
 from fastapi import FastAPI, Request
@@ -11,7 +12,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from starlette.middleware.base import RequestResponseEndpoint
 
-from app.api.routes import chat, repos, stats
+from app.api.routes import chat, jobs, repos, stats
 from app.core.config import get_settings
 from app.core.container import Container
 from app.db.init_db import init_db
@@ -36,6 +37,7 @@ def create_app() -> FastAPI:
     # adapters remain shared through their backing services.
     container = Container(settings)
     rate_limiter = container.rate_limiter()
+    telemetry = container.telemetry()
     app = FastAPI(
         title="Repo Study AI",
         summary="Local-first repository intelligence with bring-your-own-key AI.",
@@ -48,7 +50,7 @@ def create_app() -> FastAPI:
         allow_origins=settings.cors_origins,
         allow_credentials=False,
         allow_methods=["GET", "POST", "OPTIONS"],
-        allow_headers=["Content-Type", "X-Project-Token"],
+        allow_headers=["Content-Type", "X-Project-Token", "X-User-ID"],
     )
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.allowed_hosts)
 
@@ -70,6 +72,7 @@ def create_app() -> FastAPI:
             ("storage", container.storage()),
             ("retrieval", container.retriever()),
             ("rate_limiter", rate_limiter),
+            ("jobs", container.job_executor()),
         ):
             ok, detail = dependency.readiness()
             checks[name] = {"ok": ok, "detail": detail}
@@ -83,7 +86,8 @@ def create_app() -> FastAPI:
         call_next: RequestResponseEndpoint,
     ):
         started = time.perf_counter()
-        logger.info("request.start method=%s path=%s", request.method, request.url.path)
+        request_id = str(uuid4())
+        logger.info("request.start request_id=%s method=%s path=%s", request_id, request.method, request.url.path)
         is_analyze = request.method == "POST" and request.url.path == "/api/repos/analyze"
         is_chat = request.method == "POST" and request.url.path.startswith("/api/chat/")
         is_visit = request.method == "POST" and request.url.path == "/api/stats/visit"
@@ -103,11 +107,13 @@ def create_app() -> FastAPI:
                     headers={"Retry-After": str(retry_after)},
                 )
         try:
-            response = await call_next(request)
+            with telemetry.span("http.request", method=request.method, path=request.url.path, request_id=request_id):
+                response = await call_next(request)
         except Exception:
-            logger.exception("request.error method=%s path=%s duration_ms=%.1f", request.method, request.url.path, (time.perf_counter() - started) * 1000)
+            logger.exception("request.error request_id=%s method=%s path=%s duration_ms=%.1f", request_id, request.method, request.url.path, (time.perf_counter() - started) * 1000)
             raise
-        logger.info("request.end method=%s path=%s status=%s duration_ms=%.1f", request.method, request.url.path, response.status_code, (time.perf_counter() - started) * 1000)
+        logger.info("request.end request_id=%s method=%s path=%s status=%s duration_ms=%.1f", request_id, request.method, request.url.path, response.status_code, (time.perf_counter() - started) * 1000)
+        response.headers["X-Request-ID"] = request_id
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "no-referrer"
@@ -135,6 +141,7 @@ def create_app() -> FastAPI:
 
     app.include_router(repos.router, prefix="/api/repos", tags=["repos"])
     app.include_router(chat.router, prefix="/api/chat", tags=["chat"])
+    app.include_router(jobs.router, prefix="/api/jobs", tags=["jobs"])
     app.include_router(stats.router, prefix="/api/stats", tags=["stats"])
     return app
 

@@ -18,3 +18,8 @@ def init_db() -> None:
             connection.execute(
                 text("ALTER TABLE repo_projects ADD COLUMN access_token_hash VARCHAR(64)")
             )
+    if "owner_id" not in columns:
+        with engine.begin() as connection:
+            connection.execute(
+                text("ALTER TABLE repo_projects ADD COLUMN owner_id VARCHAR(255)")
+            )

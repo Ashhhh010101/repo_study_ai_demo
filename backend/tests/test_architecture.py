@@ -7,6 +7,8 @@ from app.adapters.rate_limit import MemoryRateLimiter
 from app.adapters.retrieval import LexicalRetriever
 from app.adapters.cache import MemoryCache
 from app.adapters.vector_retrieval import HybridRetriever
+from app.adapters.jobs import InlineJobExecutor, RedisJobExecutor
+from app.services.cleanup_service import CleanupPlanner
 from app.core.config import Settings
 from app.core.container import Container
 
@@ -81,3 +83,19 @@ def test_hybrid_retrieval_combines_lexical_and_vector_rankings():
 
     assert [item["chunk_id"] for item in results] == [2, 1, 3]
     assert all("hybrid_score" in item for item in results)
+
+
+def test_inline_executor_needs_no_worker():
+    executor = InlineJobExecutor()
+    assert executor.execute("job", "test", lambda: 42) == 42
+    assert executor.readiness() == (True, "inline")
+
+
+def test_worker_queue_rejects_secret_bearing_payloads():
+    with pytest.raises(ValueError, match="credentials"):
+        RedisJobExecutor._validate_payload({"repo_url": "safe", "api_key": "must-not-queue"})
+
+
+def test_cleanup_planner_is_non_destructive():
+    assert hasattr(CleanupPlanner, "plan")
+    assert not hasattr(CleanupPlanner, "delete")
