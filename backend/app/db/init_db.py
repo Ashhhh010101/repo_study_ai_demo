@@ -5,7 +5,12 @@ from app.db.session import Base, engine
 
 def init_db() -> None:
     from app.core.config import get_settings
-    get_settings().database_url
+    settings = get_settings()
+    if settings.app_mode == "production":
+        if not inspect(engine).has_table("repo_projects"):
+            raise RuntimeError("Database schema is missing; run 'alembic upgrade head'")
+        return
+
     Base.metadata.create_all(bind=engine)
     columns = {column["name"] for column in inspect(engine).get_columns("repo_projects")}
     if "access_token_hash" not in columns:

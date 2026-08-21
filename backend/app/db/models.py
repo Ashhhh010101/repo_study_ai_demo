@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import DateTime, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.types import JSON
 
@@ -43,6 +43,7 @@ class RepoProject(Base, TimestampMixin):
 
 class RepoFile(Base, TimestampMixin):
     __tablename__ = "repo_files"
+    __table_args__ = (UniqueConstraint("project_id", "path", name="uq_repo_file_project_path"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     project_id: Mapped[int] = mapped_column(ForeignKey("repo_projects.id"), index=True)

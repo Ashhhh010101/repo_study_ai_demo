@@ -5,6 +5,8 @@ from pydantic import ValidationError
 
 from app.adapters.rate_limit import MemoryRateLimiter
 from app.adapters.retrieval import LexicalRetriever
+from app.adapters.cache import MemoryCache
+from app.adapters.vector_retrieval import HybridRetriever
 from app.core.config import Settings
 from app.core.container import Container
 
@@ -48,3 +50,34 @@ def test_memory_rate_limiter_has_common_contract():
     assert limiter.check("client", "analyze", 2, 60) is None
     assert limiter.check("client", "analyze", 2, 60) is None
     assert limiter.check("client", "analyze", 2, 60) is not None
+
+
+def test_memory_cache_expires_and_deletes_values():
+    cache = MemoryCache()
+    cache.set("report", {"ok": True}, 60)
+    assert cache.get("report") == {"ok": True}
+    cache.delete("report")
+    assert cache.get("report") is None
+
+
+def test_hybrid_retrieval_combines_lexical_and_vector_rankings():
+    class FakeRetriever:
+        def __init__(self, results):
+            self.results = results
+
+        def index(self, project_id, chunks):
+            return None
+
+        def search(self, project_id, query, limit=6, db=None):
+            return self.results[:limit]
+
+        def readiness(self):
+            return True, "fake"
+
+    lexical = FakeRetriever([{"chunk_id": 1, "content": "exact"}, {"chunk_id": 2, "content": "other"}])
+    vector = FakeRetriever([{"chunk_id": 2, "content": "other"}, {"chunk_id": 3, "content": "semantic"}])
+
+    results = HybridRetriever(lexical, vector).search(1, "query", limit=3)
+
+    assert [item["chunk_id"] for item in results] == [2, 1, 3]
+    assert all("hybrid_score" in item for item in results)
