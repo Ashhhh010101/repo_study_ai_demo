@@ -1,13 +1,25 @@
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
     app_name: str = "Repo Study AI"
+    app_mode: Literal["local", "production"] = "local"
     database_url: str = "sqlite:///./repo_study_ai.db"
+    redis_url: str | None = None
+    storage_backend: Literal["local", "s3"] = "local"
+    retrieval_backend: Literal["lexical", "vector", "hybrid"] = "lexical"
+    job_backend: Literal["inline", "redis"] = "inline"
+    cache_backend: Literal["memory", "redis"] = "memory"
+    rate_limiter_backend: Literal["memory", "redis"] = "memory"
+    auth_backend: Literal["project_token", "trusted_header"] = "project_token"
+    otel_enabled: bool = False
+    otel_service_name: str = "repo-study-ai"
+    otel_exporter_otlp_endpoint: str | None = None
     data_dir: Path = Field(default=Path("./data"))
     repos_dir: Path = Field(default=Path("./data/repos"))
     vector_store_dir: Path = Field(default=Path("./data/vector_store"))
@@ -38,6 +50,37 @@ class Settings(BaseSettings):
         "http://localhost:5173",
     ]
     allowed_hosts: list[str] = ["127.0.0.1", "localhost", "testserver"]
+    database_pool_size: int = Field(default=10, ge=1, le=100)
+    database_max_overflow: int = Field(default=20, ge=0, le=200)
+    database_pool_recycle_seconds: int = Field(default=1_800, ge=30, le=86_400)
+    redis_socket_timeout_seconds: float = Field(default=2.0, ge=0.1, le=30.0)
+    job_timeout_seconds: int = Field(default=900, ge=30, le=7_200)
+    job_max_retries: int = Field(default=3, ge=0, le=10)
+    cleanup_project_ttl_hours: int = Field(default=168, ge=1, le=8_760)
+    cleanup_failed_job_ttl_hours: int = Field(default=24, ge=1, le=720)
+    s3_bucket: str | None = None
+    s3_endpoint_url: str | None = None
+    s3_region: str = "us-east-1"
+    s3_access_key_id: SecretStr | None = None
+    s3_secret_access_key: SecretStr | None = None
+    vector_dimensions: int = Field(default=384, ge=8, le=8_192)
+
+    @model_validator(mode="after")
+    def validate_enabled_infrastructure(self) -> "Settings":
+        redis_components = {
+            self.cache_backend,
+            self.rate_limiter_backend,
+            self.job_backend,
+        }
+        if "redis" in redis_components and not self.redis_url:
+            raise ValueError("REDIS_URL is required when a Redis-backed component is enabled")
+        if self.storage_backend == "s3" and not self.s3_bucket:
+            raise ValueError("S3_BUCKET is required when STORAGE_BACKEND=s3")
+        if self.app_mode == "production" and not self.database_url.startswith(
+            ("postgresql://", "postgresql+")
+        ):
+            raise ValueError("Production mode requires a PostgreSQL DATABASE_URL")
+        return self
 
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -54,3 +97,8 @@ def get_settings() -> Settings:
     settings.repos_dir.mkdir(parents=True, exist_ok=True)
     settings.vector_store_dir.mkdir(parents=True, exist_ok=True)
     return settings
+
+
+def reset_settings_cache() -> None:
+    """Test/deployment hook for reloading configuration after environment changes."""
+    get_settings.cache_clear()

@@ -1,9 +1,10 @@
-from app.storage.vector_store import LocalVectorStore
+from app.core.container import get_container
+from app.core.ports import Retriever
 
 
 class EmbeddingService:
-    def __init__(self, vector_store: LocalVectorStore | None = None) -> None:
-        self.vector_store = vector_store or LocalVectorStore()
+    def __init__(self, retriever: Retriever | None = None) -> None:
+        self.retriever = retriever or get_container().retriever()
 
     def index_project_chunks(self, project_id: int, chunks: list[dict]) -> None:
-        self.vector_store.upsert_chunks(project_id, chunks)
+        self.retriever.index(project_id, chunks)
