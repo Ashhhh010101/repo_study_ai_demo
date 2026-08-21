@@ -13,6 +13,7 @@ from app.repo_analyzer.cloner import (
 from app.repo_analyzer.scanner import ScanLimitError, scan_repository
 from app.schemas.repo import RepoAnalyzeRequest, RepoProjectResponse
 from app.services.llm_service import LLMService
+from app.core.project_access import Actor, is_project_authorized
 
 
 def test_byok_schema_redacts_secret_representation():
@@ -177,3 +178,12 @@ def test_scanner_does_not_follow_file_symlinks(tmp_path: Path):
     files = scan_repository(tmp_path, max_file_size_bytes=10_000)
 
     assert "linked.txt" not in {item["path"] for item in files}
+
+
+def test_production_authorization_enforces_project_owner(monkeypatch):
+    project = type("Project", (), {"owner_id": "tenant-a", "access_token_hash": None})()
+    settings = type("Settings", (), {"auth_backend": "trusted_header"})()
+    monkeypatch.setattr("app.core.project_access.get_settings", lambda: settings)
+
+    assert is_project_authorized(project, None, Actor("tenant-a"))
+    assert not is_project_authorized(project, None, Actor("tenant-b"))

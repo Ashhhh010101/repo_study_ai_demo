@@ -47,6 +47,22 @@ def test_api_responses_include_security_headers(client):
     assert response.headers["x-content-type-options"] == "nosniff"
     assert response.headers["x-frame-options"] == "DENY"
     assert response.headers["referrer-policy"] == "no-referrer"
+    assert response.headers["x-request-id"]
+
+
+def test_inline_job_lifecycle_is_persisted(client):
+    from app.db import models
+    from app.db.session import SessionLocal
+    from app.services.job_service import JobService, JobState
+
+    with SessionLocal() as db:
+        service = JobService()
+        job = service.create(db, "test")
+        result = service.run_inline(db, job, lambda: "done")
+        db.refresh(job)
+        assert result == "done"
+        assert job.state == JobState.COMPLETED.value
+        assert job.attempts == 1
 
 
 def test_validation_errors_do_not_echo_api_keys(client):

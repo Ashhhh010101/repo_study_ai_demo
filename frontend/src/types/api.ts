@@ -56,6 +56,7 @@ export type RepoAnalysis = {
 
 export type AnalyzeResponse = {
   project_id: number;
+  job_id?: string;
   access_token: string;
   status: string;
   report: RepoAnalysis;

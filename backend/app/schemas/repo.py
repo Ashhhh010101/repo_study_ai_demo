@@ -59,6 +59,7 @@ class RepoAnalysisResponse(BaseModel):
 
 class AnalyzeResponse(BaseModel):
     project_id: int
+    job_id: str | None = None
     access_token: str
     status: str
     report: RepoAnalysisResponse
