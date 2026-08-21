@@ -24,18 +24,18 @@ Please allow maintainers a reasonable period to investigate and coordinate a fix
 
 ## Security model
 
-Repo Study AI is designed as a local-first, single-user development tool. The trusted boundary is the machine and OS account running the backend.
+Repo Study AI defaults to a local-first, single-user boundary. Optional production adapters do not make a deployment secure by themselves; operators remain responsible for TLS, identity verification, network policy, encryption, backups, and secret management.
 
 ### Data that remains local
 
-- Gemini provider key after the active request completes.
+- Provider key after the active request completes.
 - Shallow-cloned public repositories.
 - SQLite metadata, code chunks, reports, and chat history.
 - The lexical retrieval index.
 
 The key is never intentionally persisted. Repository-derived data and chat are persisted locally.
 
-### Data sent to Gemini
+### Data sent to the selected provider
 
 - Selected contents from high-priority repository files.
 - Folder/file summaries and bounded report context.
@@ -57,18 +57,27 @@ Common credential file names and credential-shaped values are filtered/redacted 
 - Configured CORS origins, trusted hosts, no-store API responses, and baseline browser security headers.
 - No raw HTML execution in generated Markdown.
 - Least-privilege CI plus dependency update/audit automation.
+- Per-project ownership checks when the trusted identity adapter is enabled.
+- Redis queue payload validation that rejects credential-shaped fields.
+- Optional OpenTelemetry spans that exclude prompts, API keys, and access tokens.
 
 ### Out of scope / not yet provided
 
-- User authentication or authorization.
-- Multi-tenant isolation.
-- Rate limiting, quotas, or abuse prevention.
+- A built-in login system. Production identity must come from a trusted proxy.
+- End-to-end tenant isolation without correctly configured identity infrastructure.
+- Automatic transfer of BYOK credentials to background workers.
 - Encrypted application storage.
 - Sandboxed execution of repository code. The application does not intentionally execute cloned repository code.
 - Guaranteed detection of all secrets or prompt-injection content.
 - Support for private repositories.
 
 Do not place this service on the public internet until the missing controls appropriate to that deployment are implemented.
+
+### Production boundary
+
+`AUTH_BACKEND=trusted_header` trusts `X-User-ID`; expose that mode only behind a proxy that authenticates users, removes inbound spoofed identity headers, and injects its own verified value. Redis, PostgreSQL, MinIO/S3, and OTLP endpoints must be private and authenticated.
+
+BYOK values must never be stored in queue payloads. The included worker consumes only secret-free operations; repository LLM analysis remains inline until an ephemeral, reviewed API-to-worker handoff is deployed.
 
 ## BYOK operator guidance
 

@@ -75,3 +75,22 @@ jobs:
       - name: Audit frontend dependencies
         working-directory: frontend
         run: npm audit --audit-level=high
+
+  production-packaging:
+    name: Production packaging
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install optional dependency groups
+        working-directory: backend
+        run: pip install -r requirements-production.txt -r requirements-observability.txt
+      - name: Validate imports and Compose model
+        run: |
+          python -m compileall backend/app
+          docker compose config --quiet

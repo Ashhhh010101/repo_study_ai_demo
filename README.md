@@ -4,7 +4,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-9dfc75.svg)](LICENSE)
 [![Security policy](https://img.shields.io/badge/security-policy-6edcff.svg)](SECURITY.md)
 
-Repo Study AI is a local-first workspace for understanding unfamiliar public GitHub repositories. It shallow-clones a repository, ranks and indexes the code, generates an evidence-grounded architecture brief, and answers follow-up questions against retrieved source chunks.
+Repo Study AI is a local-first workspace for understanding unfamiliar public GitHub repositories. It also provides opt-in production adapters without changing the zero-infrastructure development path.
 
 The project uses bring your own key (BYOK) for Gemini. Provider keys are held only in volatile client/backend memory for the lifetime of a request. They are never written to the database, logs, URLs, local storage, or session storage by application code.
 
@@ -40,12 +40,26 @@ SQLite + local vector store
 
 See [Architecture](docs/ARCHITECTURE.md) and the [Security model](SECURITY.md) for boundaries and deployment assumptions.
 
+## Operating modes
+
+| Concern | Local MVP (default) | Production adapters |
+| --- | --- | --- |
+| Database | SQLite | PostgreSQL + Alembic |
+| Repository storage | Local filesystem | S3-compatible object storage + local work area |
+| Retrieval | Existing lexical ranking | pgvector or reciprocal-rank hybrid retrieval |
+| Cache / rate limit | In-process memory | Redis |
+| Jobs | Inline with persisted lifecycle | Redis metadata queue / worker boundary |
+| Identity | Opaque per-project token | Trusted identity-header adapter |
+| Telemetry | No-op | OpenTelemetry OTLP |
+
+`APP_MODE=local` is the default. Optional adapters are created only when their backend setting selects them; local startup does not import or contact PostgreSQL, Redis, S3, pgvector, a worker, or an OTel collector.
+
 ## Stack
 
 - Backend: FastAPI, SQLAlchemy, Pydantic, SQLite, HTTPX
 - Frontend: React, TypeScript, Vite, Tailwind CSS
-- Analysis: Git shallow clone, bounded file scanner, importance ranking, local lexical retrieval
-- AI provider: Gemini REST API with a user-supplied key
+- Analysis: Git shallow clone, bounded file scanner, importance ranking, lexical/vector/hybrid retrieval
+- AI providers: Gemini, OpenAI, and Anthropic through isolated HTTP adapters with a user-supplied key
 
 ## Repository layout
 
@@ -109,6 +123,8 @@ uvicorn app.main:app --reload --host 127.0.0.1
 
 The API and local documentation are available at `http://127.0.0.1:8000` and `http://127.0.0.1:8000/docs`.
 
+`GET /health` is a liveness check. `GET /ready` checks only the dependencies enabled by the current configuration.
+
 ### 2. Start the frontend
 
 ```bash
@@ -131,6 +147,14 @@ Backend settings are documented in [`backend/.env.example`](backend/.env.example
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `DATABASE_URL` | `sqlite:///./repo_study_ai.db` | Local metadata and content database |
+| `APP_MODE` | `local` | Select local safeguards or production validation |
+| `STORAGE_BACKEND` | `local` | `local` or `s3` repository snapshots |
+| `RETRIEVAL_BACKEND` | `lexical` | `lexical`, `vector`, or `hybrid` |
+| `JOB_BACKEND` | `inline` | `inline` or Redis-backed `worker` boundary |
+| `CACHE_BACKEND` | `memory` | `memory` or `redis` |
+| `RATE_LIMITER_BACKEND` | `memory` | `memory` or `redis` |
+| `AUTH_BACKEND` | `project_token` | `project_token` or `trusted_header` |
+| `OTEL_ENABLED` | `false` | Enable the optional OpenTelemetry adapter |
 | `DATA_DIR` | `./data` | Runtime data root |
 | `REPOS_DIR` | `./data/repos` | Shallow repository clones |
 | `VECTOR_STORE_DIR` | `./data/vector_store` | Local retrieval index |
@@ -168,6 +192,30 @@ If the frontend is served from another origin, explicitly add it to `CORS_ORIGIN
 - Each analysis returns an opaque project token. Report, file, and chat endpoints require it in the `X-Project-Token` header; the frontend keeps it in session storage for the current tab.
 
 Read [SECURITY.md](SECURITY.md) before deploying or extending support to private repositories.
+
+## Production-like deployment
+
+Production dependencies are kept out of `requirements.txt`:
+
+```bash
+cd backend
+pip install -r requirements-production.txt -r requirements-observability.txt
+alembic upgrade head
+```
+
+For an isolated production-like environment:
+
+```bash
+docker compose up --build
+```
+
+This starts the API, PostgreSQL/pgvector, Redis, MinIO, an OpenTelemetry collector, and the secret-free worker boundary. Replace all example credentials and place a real authentication proxy in front of `AUTH_BACKEND=trusted_header` before any shared deployment.
+
+### BYOK and background work
+
+Queue payloads are validated to reject credential-shaped fields. The current HTTP analysis endpoint therefore remains inline even when the worker adapter is enabled: serializing a user API key into Redis would violate the BYOK contract. The worker is ready for secret-free operations. A deployment that moves LLM analysis to workers must first supply a reviewed, ephemeral secret-handoff mechanism; Redis persistence, job metadata, logs, and traces are not acceptable key stores.
+
+LangChain and LangGraph were intentionally not added. The deterministic scanner/chunker remains framework-independent, and the current reasoning pipeline does not require graph state to justify those dependencies.
 
 ## Development checks
 
