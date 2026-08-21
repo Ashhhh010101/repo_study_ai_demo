@@ -4,6 +4,8 @@ from pydantic import SecretStr
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
+from app.core.container import get_container
+from app.core.ports import RepositoryStorage
 from app.core.project_access import create_project_token
 from app.db import models
 from app.repo_analyzer.chunker import chunk_file
@@ -19,17 +21,16 @@ from app.repo_analyzer.scanner import ScanLimitError, scan_repository
 from app.repo_analyzer.stack_detector import detect_stack
 from app.services.embedding_service import EmbeddingService
 from app.services.report_service import ReportService
-from app.storage.local_repo_store import LocalRepoStore
 
 
 class RepoService:
     def __init__(
         self,
-        local_repo_store: LocalRepoStore | None = None,
+        repository_storage: RepositoryStorage | None = None,
         report_service: ReportService | None = None,
         embedding_service: EmbeddingService | None = None,
     ) -> None:
-        self.local_repo_store = local_repo_store or LocalRepoStore()
+        self.repository_storage = repository_storage or get_container().storage()
         self.report_service = report_service or ReportService()
         self.embedding_service = embedding_service or EmbeddingService()
         self.settings = get_settings()
@@ -79,9 +80,9 @@ class RepoService:
             self._set_status(db, project, "cloning")
             step_started = time.perf_counter()
             self.logger.info("analysis.step project_id=%s step=clone status=start", project.id)
-            cache_key = self.local_repo_store.get_repo_key(canonical_repo_url, branch, commit)
-            local_path = self.local_repo_store.get_repo_path(canonical_repo_url, branch, commit)
-            with self.local_repo_store.lock_for(cache_key):
+            cache_key = self.repository_storage.get_repo_key(canonical_repo_url, branch, commit)
+            local_path = self.repository_storage.get_repo_path(canonical_repo_url, branch, commit)
+            with self.repository_storage.lock_for(cache_key):
                 clone_public_repo(
                     canonical_repo_url,
                     local_path,
@@ -90,7 +91,8 @@ class RepoService:
                     timeout_seconds=self.settings.clone_timeout_seconds,
                     max_clone_bytes=self.settings.max_repo_clone_bytes,
                 )
-                self.local_repo_store.write_metadata(local_path, canonical_repo_url, branch, commit)
+                self.repository_storage.write_metadata(local_path, canonical_repo_url, branch, commit)
+                self.repository_storage.persist(cache_key, local_path)
             self.logger.info("analysis.step project_id=%s step=clone status=complete duration_ms=%.1f", project.id, (time.perf_counter() - step_started) * 1000)
             project.local_path = str(local_path)
             db.add(project)

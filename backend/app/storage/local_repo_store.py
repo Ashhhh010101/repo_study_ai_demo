@@ -28,3 +28,14 @@ class LocalRepoStore:
         (path / ".repo-study-meta.json").write_text(
             json.dumps({"repo_url": repo_url, "branch": branch, "commit": commit}), encoding="utf-8"
         )
+
+    def persist(self, key: str, path: Path) -> None:
+        # Local workspaces already live in their durable location.
+        return None
+
+    def readiness(self) -> tuple[bool, str]:
+        try:
+            self.settings.repos_dir.mkdir(parents=True, exist_ok=True)
+            return True, "local"
+        except OSError as exc:
+            return False, type(exc).__name__

@@ -1,15 +1,16 @@
 from sqlalchemy.orm import Session
 
+from app.core.container import get_container
+from app.core.ports import Retriever
 from app.db import models
-from app.storage.vector_store import LocalVectorStore
 
 
 class RetrievalService:
-    def __init__(self, vector_store: LocalVectorStore | None = None) -> None:
-        self.vector_store = vector_store or LocalVectorStore()
+    def __init__(self, retriever: Retriever | None = None) -> None:
+        self.retriever = retriever or get_container().retriever()
 
     def retrieve_for_question(self, db: Session, project_id: int, question: str, limit: int = 6) -> list[dict]:
-        matches = self.vector_store.search(project_id, question, limit=limit)
+        matches = self.retriever.search(project_id, question, limit=limit, db=db)
         if matches:
             return matches
 
