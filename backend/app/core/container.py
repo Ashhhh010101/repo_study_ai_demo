@@ -2,7 +2,7 @@ from functools import lru_cache
 
 from app.adapters.rate_limit import MemoryRateLimiter, RedisRateLimiter
 from app.core.config import Settings, get_settings
-from app.core.ports import RateLimiter, RepositoryStorage, Retriever
+from app.core.ports import Cache, RateLimiter, RepositoryStorage, Retriever
 
 
 class Container:
@@ -13,6 +13,7 @@ class Container:
         self._rate_limiter: RateLimiter | None = None
         self._storage: RepositoryStorage | None = None
         self._retriever: Retriever | None = None
+        self._cache: Cache | None = None
 
     def rate_limiter(self) -> RateLimiter:
         if self._rate_limiter is None:
@@ -35,6 +36,17 @@ class Container:
 
                 self._storage = LocalRepoStore()
         return self._storage
+
+    def cache(self) -> Cache:
+        if self._cache is None:
+            from app.adapters.cache import MemoryCache, RedisCache
+
+            self._cache = (
+                RedisCache(self.settings.redis_url or "", self.settings.redis_socket_timeout_seconds)
+                if self.settings.cache_backend == "redis"
+                else MemoryCache()
+            )
+        return self._cache
 
     def retriever(self) -> Retriever:
         if self._retriever is None:

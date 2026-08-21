@@ -30,6 +30,17 @@ def test_openapi_schema_is_available(client):
     assert response.json()["info"]["title"] == "Repo Study AI"
 
 
+def test_local_readiness_checks_only_enabled_dependencies(client):
+    response = client.get("/ready")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "ready"
+    assert body["checks"]["database"]["detail"] == "sqlite"
+    assert body["checks"]["storage"]["detail"] == "local"
+    assert body["checks"]["retrieval"]["detail"] == "lexical"
+
+
 def test_api_responses_include_security_headers(client):
     response = client.get("/openapi.json")
 
